@@ -26,6 +26,7 @@ vi.mock("../../../../config", () => ({ config }));
 
 import {
   InsecureConnectionError,
+  isIPPrivate,
   rejectPrivateIPLiteralTargets,
 } from "./safeFetch";
 import type { getSecureDispatcher } from "./safeFetch";
@@ -277,5 +278,47 @@ describe("getSecureDispatcher with PROXY_SERVER configured", () => {
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("private target reached");
     expect(proxy.connections).toBeGreaterThan(proxyConnections);
+  });
+});
+
+describe("isIPPrivate and rejectPrivateIPLiteralTargets IPv6 special-purpose ranges", () => {
+  it("rejects RFC 4291 IPv4-compatible IPv6 URLs after WHATWG hex normalization (::/96)", () => {
+    for (const origin of [
+      "http://[::127.0.0.1]",
+      "http://[::169.254.169.254]",
+      "http://[::10.0.0.1]",
+    ]) {
+      const { accepted, inner, onError } = invoke(origin);
+      expect(accepted).toBe(true);
+      expect(inner).not.toHaveBeenCalled();
+      expect(onError).toHaveBeenCalledWith(expect.any(InsecureConnectionError));
+    }
+    expect(isIPPrivate("::7f00:1")).toBe(true);
+    expect(isIPPrivate("::a9fe:a9fe")).toBe(true);
+  });
+
+  it("rejects RFC 8215 NAT64 local-use (64:ff9b:1::/48) and RFC 3879 site-local (fec0::/10) targets", () => {
+    for (const origin of [
+      "http://[64:ff9b:1::127.0.0.1]",
+      "http://[64:ff9b:1::169.254.169.254]",
+      "http://[fec0::1]",
+    ]) {
+      const { accepted, inner, onError } = invoke(origin);
+      expect(accepted).toBe(true);
+      expect(inner).not.toHaveBeenCalled();
+      expect(onError).toHaveBeenCalledWith(expect.any(InsecureConnectionError));
+    }
+  });
+
+  it("still allows globally routable IPv6 unicast literals", () => {
+    for (const origin of [
+      "https://[2606:4700:4700::1111]",
+      "https://[2001:4860:4860::8888]",
+    ]) {
+      const { accepted, inner, onError } = invoke(origin);
+      expect(accepted).toBe(true);
+      expect(inner).toHaveBeenCalledTimes(1);
+      expect(onError).not.toHaveBeenCalled();
+    }
   });
 });
