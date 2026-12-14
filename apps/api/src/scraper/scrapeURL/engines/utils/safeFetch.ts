@@ -36,13 +36,30 @@ export class InsecureConnectionError extends Error {
   }
 }
 
+const EXTRA_NON_GLOBAL_IPV6_CIDRS: Array<[IPAddr.IPv6, number]> = [
+  IPAddr.IPv6.parseCIDR("::/96"),
+  IPAddr.IPv6.parseCIDR("64:ff9b:1::/48"),
+  IPAddr.IPv6.parseCIDR("fec0::/10"),
+];
+
 export function isIPPrivate(address: string): boolean {
   if (!IPAddr.isValid(address)) {
     return false;
   }
 
   const addr = IPAddr.parse(address);
-  return addr.range() !== "unicast";
+  if (addr.range() !== "unicast") {
+    return true;
+  }
+
+  if (addr.kind() === "ipv6") {
+    const ipv6 = addr as IPAddr.IPv6;
+    return EXTRA_NON_GLOBAL_IPV6_CIDRS.some(([prefix, bits]) =>
+      ipv6.match(prefix, bits),
+    );
+  }
+
+  return false;
 }
 
 /**
